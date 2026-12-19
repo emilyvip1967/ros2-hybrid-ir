@@ -1,0 +1,7 @@
+.venv/
+Old/
+old/
+data/ros2_documentation/
+data/*.npy
+__pycache__/
+.DS_Store

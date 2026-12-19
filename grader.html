@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROS 2 relevance grader</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --paper: #f3f5f7; --sheet: #ffffff; --ink: #1d2733; --muted: #5d6b7a; --rule: #d5dbe2;
+  --ros: #22314e; --g0: #8a96a3; --g1: #b7791f; --g2: #2f855a; --focus: #2b6cb0;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #12171d; --sheet: #1a212a; --ink: #e4e9ef; --muted: #98a6b5; --rule: #2e3844;
+    --ros: #9db4dd; --g0: #7d8a97; --g1: #e0a43c; --g2: #52b788; --focus: #7aa7e8;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+  font: 17px/1.55 "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { position: sticky; top: 0; background: var(--sheet); border-bottom: 1px solid var(--rule);
+  padding: 10px 20px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; z-index: 2; }
+header h1 { font-size: 17px; margin: 0; color: var(--ros); }
+.bar { flex: 1; min-width: 160px; height: 8px; background: var(--rule); border-radius: 4px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--g2); width: 0; transition: width .2s; }
+.stat { font-size: 14px; color: var(--muted); white-space: nowrap; }
+button, input[type=text] { font: inherit; font-size: 15px; border: 1px solid var(--rule); border-radius: 6px;
+  background: var(--sheet); color: var(--ink); padding: 6px 12px; }
+button { cursor: pointer; }
+button.primary { background: var(--ros); color: var(--sheet); border-color: var(--ros); font-weight: 700; }
+button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+main { max-width: 900px; margin: 0 auto; padding: 24px 20px 120px; }
+.drop { border: 2px dashed var(--rule); border-radius: 10px; padding: 48px 24px; text-align: center; background: var(--sheet); }
+.drop.over { border-color: var(--focus); }
+.drop p { margin: 8px 0; }
+.topic { background: var(--sheet); border-left: 5px solid var(--ros); padding: 14px 18px; border-radius: 0 8px 8px 0; }
+.topic .q { font-size: 21px; font-weight: 700; margin: 2px 0 8px; }
+.topic .meta { font-size: 14px; color: var(--muted); }
+.topic .narr { margin: 0; }
+.passage { margin-top: 18px; background: var(--sheet); border: 1px solid var(--rule); border-radius: 8px; padding: 16px 18px; }
+.passage h2 { font-size: 17px; margin: 0 0 4px; }
+.passage a { color: var(--focus); font-size: 14px; word-break: break-all; }
+.passage .text { margin-top: 12px; white-space: pre-wrap; max-width: 78ch; }
+.current { margin-top: 10px; font-size: 14px; color: var(--muted); }
+.keys { position: fixed; left: 0; right: 0; bottom: 0; background: var(--sheet); border-top: 1px solid var(--rule);
+  padding: 12px 20px; display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.keys .g { min-width: 210px; text-align: left; padding: 8px 14px; border-width: 2px; }
+.keys .g b { font-size: 20px; margin-right: 8px; }
+.keys .g small { color: var(--muted); }
+.g[data-g="0"] { border-color: var(--g0); } .g[data-g="1"] { border-color: var(--g1); } .g[data-g="2"] { border-color: var(--g2); }
+.g.on[data-g="0"] { background: var(--g0); color: var(--sheet); }
+.g.on[data-g="1"] { background: var(--g1); color: var(--sheet); }
+.g.on[data-g="2"] { background: var(--g2); color: var(--sheet); }
+.g.on small { color: inherit; }
+.help { font-size: 14px; color: var(--muted); text-align: center; width: 100%; margin: 0; }
+.warn { color: var(--g1); font-weight: 700; }
+.hidden { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .bar > div { transition: none; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Relevance grader</h1>
+  <div class="bar" aria-hidden="true"><div id="fill"></div></div>
+  <span class="stat" id="stat">No file loaded</span>
+  <input type="text" id="filter" placeholder="Topic, e.g. T6" aria-label="Show one topic (including graded rows)" size="10">
+  <button id="save" class="primary" disabled>Download CSV</button>
+</header>
+
+<main>
+  <div class="drop" id="drop">
+    <p><strong>Drop judge_final.csv (or rejudge.csv) here</strong></p>
+    <p>or <input type="file" id="file" accept=".csv"></p>
+    <p class="stat">Your grades are kept in this browser as you go. Press Download CSV to write them back to a file.</p>
+  </div>
+  <div id="card" class="hidden">
+    <div class="topic">
+      <div class="meta" id="tmeta"></div>
+      <div class="q" id="tq"></div>
+      <p class="narr" id="tn"></p>
+    </div>
+    <div class="passage">
+      <h2 id="pt"></h2>
+      <a id="pu" target="_blank" rel="noopener">Open in the docs</a>
+      <div class="text" id="px"></div>
+      <div class="current" id="pc"></div>
+    </div>
+  </div>
+  <p id="done" class="hidden"></p>
+</main>
+
+<div class="keys hidden" id="keys">
+  <button class="g" data-g="0"><b>0</b>Not relevant <small>vocabulary only</small></button>
+  <button class="g" data-g="1"><b>1</b>Partially <small>background, diagnosis, part-fix</small></button>
+  <button class="g" data-g="2"><b>2</b>Highly <small>cause or fix, directly</small></button>
+  <p class="help">Keys: 0 / 1 / 2 grade and advance · ← back · → skip · Backspace clears · O opens the docs page</p>
+</div>
+
+<script>
+let rows = [], header = [], col = "my_grade", fname = "judge_final.csv", order = [], pos = 0, unsaved = 0, storeKey = "";
+
+function parseCSV(text) {
+  const out = []; let row = [], f = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; }
+      else f += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { row.push(f); f = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(f); f = ""; if (row.length > 1 || row[0] !== "") out.push(row); row = [];
+    } else f += c;
+  }
+  if (f !== "" || row.length) { row.push(f); out.push(row); }
+  return out;
+}
+function toCSV() {
+  const esc = v => /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  return [header, ...rows.map(r => header.map(h => r[h] ?? ""))].map(r => r.map(esc).join(",")).join("\n") + "\n";
+}
+function load(text, name) {
+  const t = parseCSV(text.replace(/^\uFEFF/, ""));
+  header = t[0]; rows = t.slice(1).map(a => Object.fromEntries(header.map((h, i) => [h, a[i] ?? ""])));
+  col = header.includes("rejudge_grade") ? "rejudge_grade" : "my_grade";
+  if (!header.includes(col)) { header.push(col); rows.forEach(r => r[col] = ""); }
+  fname = name; storeKey = "grader:" + name + ":" + rows.length;
+  try {
+    const saved = JSON.parse(localStorage.getItem(storeKey) || "{}");
+    rows.forEach(r => { const k = r.topic + "|" + r.passage_id; if (saved[k] !== undefined && !r[col]) r[col] = saved[k]; });
+  } catch (e) {}
+  document.getElementById("drop").classList.add("hidden");
+  document.getElementById("save").disabled = false;
+  buildOrder(); pos = order.findIndex(i => !rows[i][col]); if (pos < 0) pos = 0; show();
+}
+function persist() {
+  try {
+    const m = {}; rows.forEach(r => { if (r[col] !== "") m[r.topic + "|" + r.passage_id] = r[col]; });
+    localStorage.setItem(storeKey, JSON.stringify(m));
+  } catch (e) {}
+}
+function buildOrder() {
+  const f = document.getElementById("filter").value.trim().toUpperCase();
+  order = rows.map((_, i) => i).filter(i => !f || rows[i].topic.toUpperCase() === f);
+}
+function stats() {
+  const left = {}; let done = 0;
+  rows.forEach(r => { if (r[col] !== "") done++; else { const p = r.priority || "-"; left[p] = (left[p] || 0) + 1; } });
+  document.getElementById("fill").style.width = (100 * done / rows.length) + "%";
+  const parts = Object.keys(left).sort().map(p => (p === "-" ? "" : "P" + p + " ") + left[p]);
+  document.getElementById("stat").innerHTML = `${done}/${rows.length} graded` +
+    (parts.length ? ` · left: ${parts.join(", ")}` : "") +
+    (unsaved >= 40 ? ` · <span class="warn">${unsaved} not downloaded yet</span>` : "");
+}
+function show() {
+  stats();
+  const card = document.getElementById("card"), keys = document.getElementById("keys"), done = document.getElementById("done");
+  if (!order.length) { card.classList.add("hidden"); keys.classList.add("hidden"); done.classList.remove("hidden");
+    done.textContent = "No rows match that topic."; return; }
+  pos = Math.max(0, Math.min(pos, order.length - 1));
+  const r = rows[order[pos]];
+  done.classList.add("hidden"); card.classList.remove("hidden"); keys.classList.remove("hidden");
+  document.getElementById("tmeta").textContent =
+    `${r.topic} (${r.type})${r.priority ? ", priority " + r.priority : ""}${r.core === "1" ? ", core" : ""} · row ${pos + 1} of ${order.length}`;
+  document.getElementById("tq").textContent = r.query;
+  document.getElementById("tn").textContent = r.narrative;
+  document.getElementById("pt").textContent = r.page + (r.section ? " › " + r.section : "");
+  const a = document.getElementById("pu"); a.href = r.url; a.textContent = r.url;
+  document.getElementById("px").textContent = r.text + (r.text.length >= 895 ? " …" : "");
+  document.getElementById("pc").textContent = r[col] !== "" ? `Current grade: ${r[col]}` : "Not graded yet";
+  document.querySelectorAll(".g").forEach(b => b.classList.toggle("on", b.dataset.g === r[col]));
+}
+function nextUngraded() {
+  for (let k = pos + 1; k < order.length; k++) if (rows[order[k]][col] === "") return k;
+  for (let k = 0; k < order.length; k++) if (rows[order[k]][col] === "") return k;
+  return Math.min(pos + 1, order.length - 1);
+}
+function grade(g) {
+  if (!order.length) return;
+  rows[order[pos]][col] = g; unsaved++; persist();
+  const filtered = document.getElementById("filter").value.trim() !== "";
+  pos = filtered ? Math.min(pos + 1, order.length - 1) : nextUngraded();
+  show();
+}
+function download() {
+  const blob = new Blob([toCSV()], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove(); unsaved = 0; stats();
+}
+document.getElementById("file").addEventListener("change", e => {
+  const f = e.target.files[0]; if (f) f.text().then(t => load(t, f.name));
+});
+const drop = document.getElementById("drop");
+drop.addEventListener("dragover", e => { e.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", e => { e.preventDefault(); drop.classList.remove("over");
+  const f = e.dataTransfer.files[0]; if (f) f.text().then(t => load(t, f.name)); });
+document.querySelectorAll(".g").forEach(b => b.addEventListener("click", () => grade(b.dataset.g)));
+document.getElementById("save").addEventListener("click", download);
+document.getElementById("filter").addEventListener("input", () => { if (!rows.length) return; buildOrder(); pos = 0; show(); });
+document.addEventListener("keydown", e => {
+  if (!rows.length || e.target.tagName === "INPUT") return;
+  if (["0", "1", "2"].includes(e.key)) grade(e.key);
+  else if (e.key === "ArrowLeft") { pos--; show(); }
+  else if (e.key === "ArrowRight") { pos++; show(); }
+  else if (e.key === "Backspace") { e.preventDefault(); rows[order[pos]][col] = ""; persist(); show(); }
+  else if (e.key.toLowerCase() === "o") window.open(rows[order[pos]].url, "_blank");
+});
+window.addEventListener("beforeunload", e => { if (unsaved) { e.preventDefault(); e.returnValue = ""; } });
+</script>
+</body>
+</html>

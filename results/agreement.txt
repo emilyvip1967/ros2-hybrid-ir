@@ -1,0 +1,12 @@
+Inter-annotator agreement on double-judged topics, n=115 pairs
+raw agreement 0.843, Cohen kappa 0.733, quadratic-weighted kappa 0.844
+  T23 (D vs A): n=36, agreement 0.86, kappa 0.76
+  T25 (C vs D): n=23, agreement 0.78, kappa 0.65
+  T31 (B vs C): n=31, agreement 0.94, kappa 0.85
+  T49 (A vs B): n=25, agreement 0.76, kappa 0.63
+confusion (rows = first annotator 0/1/2, cols = second 0/1/2):
+    55    6    0
+     6   30    5
+     0    1   12
+
+Pairs judged per annotator: A 493, B 259, C 274, D 235
